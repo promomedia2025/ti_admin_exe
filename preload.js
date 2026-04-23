@@ -10,7 +10,7 @@ function registerNotificationDeviceListeners() {
       notificationAudioWithDevice.pause();
       notificationAudioWithDevice = null;
     }
-    const audioUrl = src || "app://phone-ringtone-normal-444775.mp3";
+    const audioUrl = src || "app://ringtone.mp3";
     const audio = new Audio();
     notificationAudioWithDevice = audio;
     audio.loop = true;
@@ -90,7 +90,7 @@ contextBridge.exposeInMainWorld("electron", {
         await audio.setSinkId(deviceId);
         console.log("[notification-sound] test: setSinkId ok");
       }
-      audio.src = "app://phone-ringtone-normal-444775.mp3";
+      audio.src = "app://ringtone.mp3";
       await audio.play();
       console.log("[notification-sound] test: play() started");
       return new Promise((resolve) => {
@@ -113,7 +113,7 @@ contextBridge.exposeInMainWorld("electron", {
       const file =
         src && typeof src === "string" && src.trim().length > 0
           ? src.trim()
-          : "phone-ringtone-normal-444775.mp3";
+          : "ringtone.mp3";
       return await ipcRenderer.invoke("play-notification-sound", file);
     } catch (err) {
       return {

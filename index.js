@@ -573,7 +573,7 @@ function resolveNotificationSoundPath(src) {
   let filePath =
     src && typeof src === "string" && src.trim().length > 0
       ? src.trim()
-      : "phone-ringtone-normal-444775.mp3";
+      : "ringtone.mp3";
 
   if (!path.isAbsolute(filePath)) {
     filePath = path.join(__dirname, filePath);
@@ -627,7 +627,7 @@ ipcMain.handle("play-notification-sound", async (event, src) => {
       const fileName =
         src && typeof src === "string" && src.trim().length > 0
           ? src.trim()
-          : "phone-ringtone-normal-444775.mp3";
+          : "ringtone.mp3";
       console.log("[notification-sound] sending to renderer with deviceId:", deviceId, "src:", `app://${fileName}`);
       mainWindow.webContents.send("play-notification-with-device", {
         deviceId,
