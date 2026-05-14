@@ -1,4 +1,11 @@
-const { app, BrowserWindow, ipcMain, protocol, dialog } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  protocol,
+  dialog,
+  Menu,
+} = require("electron");
 const { autoUpdater } = require("electron-updater");
 const path = require("path");
 const fs = require("fs");
@@ -114,6 +121,49 @@ function getConfiguredURL() {
 
 let settingsWindow = null;
 
+/** Native Cut/Copy/Paste on right-click for inputs and selected text (Electron does not enable this by default for all cases). */
+function attachTextContextMenu(webContents) {
+  webContents.on("context-menu", (event, params) => {
+    const ef = params.editFlags || {};
+    const hasSelection =
+      typeof params.selectionText === "string" &&
+      params.selectionText.trim().length > 0;
+    const template = [];
+
+    if (params.isEditable) {
+      template.push(
+        { role: "undo", enabled: !!ef.canUndo },
+        { role: "redo", enabled: !!ef.canRedo },
+        { type: "separator" },
+        { role: "cut", enabled: !!ef.canCut },
+        { role: "copy", enabled: !!ef.canCopy },
+        { role: "paste", enabled: !!ef.canPaste },
+        { role: "pasteAndMatchStyle", enabled: !!ef.canPaste },
+        { role: "delete", enabled: !!ef.canDelete },
+        { type: "separator" },
+        { role: "selectAll", enabled: !!ef.canSelectAll },
+      );
+    } else if (hasSelection || ef.canCopy) {
+      template.push({
+        role: "copy",
+        enabled: hasSelection || !!ef.canCopy,
+      });
+      if (ef.canSelectAll) {
+        template.push({ type: "separator" });
+        template.push({ role: "selectAll", enabled: true });
+      }
+    }
+
+    if (template.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    const win = BrowserWindow.fromWebContents(webContents);
+    Menu.buildFromTemplate(template).popup({ window: win || undefined });
+  });
+}
+
 function createSettingsWindow() {
   // Check if settings window already exists
   if (settingsWindow) {
@@ -135,6 +185,7 @@ function createSettingsWindow() {
   // Load settings page - works in both development and production
   const settingsPath = path.join(__dirname, "settings.html");
   settingsWindow.loadFile(settingsPath);
+  attachTextContextMenu(settingsWindow.webContents);
 
   settingsWindow.on("closed", () => {
     settingsWindow = null;
@@ -166,6 +217,7 @@ function createWindow() {
 
     // Load the URL
     mainWindow.loadURL(url);
+    attachTextContextMenu(mainWindow.webContents);
 
     // Open DevTools (optional - remove this line if you don't want DevTools)
     // mainWindow.webContents.openDevTools();
@@ -229,6 +281,7 @@ function createWindow() {
 
   // Load the URL
   mainWindow.loadURL(url);
+  attachTextContextMenu(mainWindow.webContents);
 
   // Open DevTools (optional - remove this line if you don't want DevTools)
   // mainWindow.webContents.openDevTools();
