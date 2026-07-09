@@ -57,9 +57,17 @@ contextBridge.exposeInMainWorld("electron", {
     return ipcRenderer.invoke("focus-window");
   },
 
-  // Configure toggle schedules behavior (URL + locationId) from the renderer
-  setToggleConfig: async (url, locationId) => {
-    return ipcRenderer.invoke("set-toggle-config", { url, locationId });
+  // Configure toggle schedules behavior (URL + location ids) from the renderer
+  setToggleConfig: async (urlOrConfig, locationId, extra) => {
+    if (urlOrConfig && typeof urlOrConfig === "object") {
+      return ipcRenderer.invoke("set-toggle-config", urlOrConfig);
+    }
+
+    return ipcRenderer.invoke("set-toggle-config", {
+      url: urlOrConfig,
+      locationId,
+      ...(extra || {}),
+    });
   },
 
   // Get list of available printers
