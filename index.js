@@ -5,11 +5,13 @@ const {
   protocol,
   dialog,
   Menu,
+  session,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const path = require("path");
 const fs = require("fs");
 const https = require("https");
+const http = require("http");
 const { spawn } = require("child_process");
 const sound = require("sound-play");
 const ptp = require("pdf-to-printer");
@@ -236,11 +238,6 @@ function createWindow() {
         username: "savedUsername",
         password: "savedPassword",
       });
-      // Notify API that the app is now active (status 2)
-      // Delay slightly to give renderer time to set toggle config
-      setTimeout(() => {
-        sendToggleSchedulesRequest(2);
-      }, 1000);
     });
 
     mainWindow.on("closed", () => {
@@ -303,11 +300,6 @@ function createWindow() {
       username: "savedUsername",
       password: "savedPassword",
     });
-    // Notify API that the app is now active (status 2)
-    // Delay slightly to give renderer time to set toggle config
-    setTimeout(() => {
-      sendToggleSchedulesRequest(2);
-    }, 1000);
   });
 
   mainWindow.on("closed", () => {
@@ -738,16 +730,6 @@ ipcMain.handle("get-notification-output-device", async () => {
   return getSavedNotificationOutputDevice();
 });
 
-// Toggle schedules config - set from renderer (Next.js)
-ipcMain.handle("set-toggle-config", async (event, { url, locationId }) => {
-  toggleConfig = {
-    url: url || toggleConfig.url || TOGGLE_SCHEDULES_URL,
-    locationId:
-      typeof locationId === "number" ? locationId : toggleConfig.locationId,
-  };
-  return { success: true, config: toggleConfig };
-});
-
 ipcMain.on("settings-saved", () => {
   // Close settings window and create main window
   if (settingsWindow) {
@@ -858,66 +840,197 @@ app.on("window-all-closed", () => {
   }
 });
 
-// Toggle-all-schedules API: POST on app open (status 2) and on app close (status 0)
-// Default URL based on saved domain (used as a fallback if renderer doesn't configure it)
-const TOGGLE_SCHEDULES_URL = `https://${getSavedDomain()}/api/admin/toggle-schedule`;
-
-// Dynamic config that can be set from the renderer (Next.js) via IPC
+// Toggle schedules: renderer calls after login (status 2); main process on quit (status 0).
 let toggleConfig = {
-  url: null, // full URL like https://.../toggle-all-schedules
-  locationId: null,
+  url: null,
+  locationIds: null,
+  dashboardToken: null,
 };
 
-function sendToggleSchedulesRequest(status, url, locationId, onDone) {
-  const targetUrl = url || toggleConfig.url || TOGGLE_SCHEDULES_URL;
-  const targetLocationId = locationId ?? toggleConfig.locationId ?? 1;
+function sendToggleSchedulesRequest(status, onDone) {
+  const targetUrl = toggleConfig.url;
+  const targetLocationIds = Array.isArray(toggleConfig.locationIds)
+    ? toggleConfig.locationIds
+    : [];
 
-  if (!targetUrl) {
+  if (!targetUrl || typeof targetUrl !== "string") {
     console.warn("⚠️ No toggle schedules URL configured, skipping request");
     if (onDone) onDone();
     return;
   }
 
-  const body = JSON.stringify({ status, location_id: targetLocationId });
+  if (targetLocationIds.length === 0) {
+    console.warn(
+      `⚠️ No location ids configured, skipping toggle status=${status}`,
+    );
+    if (onDone) onDone();
+    return;
+  }
 
-  const parsed = new URL(targetUrl);
+  const body = JSON.stringify({
+    status,
+    location_ids: targetLocationIds,
+  });
+
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch (error) {
+    console.error("⚠️ Invalid toggle schedules URL:", targetUrl, error.message);
+    if (onDone) onDone();
+    return;
+  }
+
+  const isHttps = parsed.protocol === "https:";
+  const transport = isHttps ? https : http;
+  const port = parsed.port
+    ? Number(parsed.port)
+    : isHttps
+      ? 443
+      : 80;
+
+  const headers = {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body),
+  };
+
+  if (toggleConfig.dashboardToken) {
+    headers["X-Dashboard-Token"] = toggleConfig.dashboardToken;
+    headers.Authorization = `Bearer ${toggleConfig.dashboardToken}`;
+  }
+
   const options = {
     hostname: parsed.hostname,
-    port: 443,
-    path: parsed.pathname,
+    port,
+    path: `${parsed.pathname}${parsed.search}`,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Content-Length": Buffer.byteLength(body),
-    },
+    headers,
   };
-  const req = https.request(options, (res) => {
-    let responseData = "";
-    res.on("data", (chunk) => {
-      responseData += chunk.toString();
+
+  console.log(
+    `🕒 Sending toggle schedules status=${status} to ${targetUrl} locations=${JSON.stringify(targetLocationIds)}`,
+  );
+
+  const executeRequest = () => {
+    const req = transport.request(options, (res) => {
+      let responseData = "";
+      res.on("data", (chunk) => {
+        responseData += chunk.toString();
+      });
+      res.on("end", () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          console.log(
+            `✅ Toggle schedules status=${status} ok (${res.statusCode})`,
+          );
+        } else {
+          console.error(
+            `❌ Toggle schedules status=${status} failed (${res.statusCode}): ${responseData}`,
+          );
+        }
+        if (onDone) onDone();
+      });
     });
-    res.on("end", () => {
+    req.on("error", (error) => {
+      console.error(
+        `❌ Toggle schedules status=${status} request error:`,
+        error.message,
+      );
       if (onDone) onDone();
     });
-  });
-  req.on("error", () => {
-    if (onDone) onDone();
-  });
-  req.setTimeout(5000, () => {
-    req.destroy();
-    if (onDone) onDone();
-  });
-  req.write(body);
-  req.end();
+    req.setTimeout(8000, () => {
+      req.destroy();
+      console.error(`❌ Toggle schedules status=${status} request timed out`);
+      if (onDone) onDone();
+    });
+    req.write(body);
+    req.end();
+  };
+
+  const cookieSource = mainWindow?.webContents?.session || session.defaultSession;
+  const cookieLookupUrl = (() => {
+    try {
+      const pageUrl = mainWindow?.webContents?.getURL();
+      if (pageUrl) {
+        return new URL(pageUrl).origin;
+      }
+    } catch {
+      // ignore
+    }
+    return targetUrl;
+  })();
+
+  cookieSource.cookies
+    .get({ url: cookieLookupUrl })
+    .then((cookies) => {
+      if (cookies.length > 0) {
+        headers.Cookie = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+      }
+      executeRequest();
+    })
+    .catch((error) => {
+      console.warn(
+        "⚠️ Failed to read Electron cookies for toggle request:",
+        error.message,
+      );
+      executeRequest();
+    });
 }
+
+ipcMain.handle("toggle-schedules", async (_event, payload = {}) => {
+  const {
+    status,
+    url,
+    locationIds,
+    locationId,
+    dashboardToken,
+    storeOnly,
+  } = payload;
+
+  const normalizedIds = Array.isArray(locationIds)
+    ? locationIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    : typeof locationId === "number"
+      ? [locationId]
+      : toggleConfig.locationIds;
+
+  if (url) {
+    toggleConfig.url = url;
+  }
+  if (normalizedIds && normalizedIds.length > 0) {
+    toggleConfig.locationIds = normalizedIds;
+  }
+  if (dashboardToken) {
+    toggleConfig.dashboardToken = dashboardToken;
+  }
+
+  if (storeOnly) {
+    return { success: true, stored: true, config: toggleConfig };
+  }
+
+  if (!toggleConfig.url || !toggleConfig.locationIds?.length) {
+    console.warn("⚠️ toggle-schedules missing url or location ids");
+    return { success: false, error: "Missing url or location ids" };
+  }
+
+  if (status === undefined || status === null) {
+    return { success: false, error: "Missing status" };
+  }
+
+  return new Promise((resolve) => {
+    sendToggleSchedulesRequest(status, () => resolve({ success: true }));
+  });
+});
 
 let isClosingWithRequest = false;
 app.on("before-quit", (event) => {
   if (isClosingWithRequest) return;
+  if (!toggleConfig.url || !toggleConfig.locationIds?.length) {
+    return;
+  }
   event.preventDefault();
   isClosingWithRequest = true;
-  // Notify API that the app is closing (status 0)
-  sendToggleSchedulesRequest(0, null, null, () => app.quit());
+  sendToggleSchedulesRequest(0, () => app.quit());
 });
 
 // Shared print function for both print-pdf and print-invoice

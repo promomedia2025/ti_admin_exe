@@ -164,6 +164,7 @@ contextBridge.exposeInMainWorld("electron", {
         "get-app-version",
         "show-about",
         "set-toggle-config",
+        "toggle-schedules",
         "play-notification-sound",
         "stop-notification-sound",
         "set-notification-output-device",
@@ -248,7 +249,8 @@ contextBridge.exposeInMainWorld("electron", {
     return ipcRenderer.invoke("show-about");
   },
 
-  toggleSchedules: async (status, url, locationId) => {
-    return ipcRenderer.invoke("toggle-schedules", { status, url, locationId });
+// Toggle schedules - store close config from renderer; main process sends status 0 on quit
+  toggleSchedules: async (payload) => {
+    return ipcRenderer.invoke("toggle-schedules", payload);
   },
 });
