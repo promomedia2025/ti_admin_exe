@@ -174,6 +174,7 @@ contextBridge.exposeInMainWorld("electron", {
         "get-app-version",
         "show-about",
         "set-toggle-config",
+        "toggle-schedules",
         "play-notification-sound",
         "stop-notification-sound",
         "set-notification-output-device",
