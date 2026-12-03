@@ -1,6 +1,6 @@
 {
   "name": "Promo-Media",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "main": "index.js",
   "scripts": {
     "start": "electron .",
