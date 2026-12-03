@@ -259,7 +259,16 @@ contextBridge.exposeInMainWorld("electron", {
     return ipcRenderer.invoke("show-about");
   },
 
-  toggleSchedules: async (status, url, locationId) => {
-    return ipcRenderer.invoke("toggle-schedules", { status, url, locationId });
+  toggleSchedules: async (statusOrPayload, url, locationId) => {
+    // Accept both toggleSchedules(status, url, locationId) and
+    // toggleSchedules({ status, storeOnly, url, locationIds, dashboardToken }).
+    if (statusOrPayload && typeof statusOrPayload === "object") {
+      return ipcRenderer.invoke("toggle-schedules", statusOrPayload);
+    }
+    return ipcRenderer.invoke("toggle-schedules", {
+      status: statusOrPayload,
+      url,
+      locationId,
+    });
   },
 });

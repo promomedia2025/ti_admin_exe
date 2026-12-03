@@ -813,6 +813,8 @@ ipcMain.handle("set-toggle-config", async (_event, payload = {}) => {
     dashboardToken: dashboardToken || toggleConfig.dashboardToken,
   };
 
+  persistToggleConfig();
+
   console.log(
     "✅ Toggle config updated:",
     JSON.stringify({
@@ -828,7 +830,8 @@ ipcMain.handle("set-toggle-config", async (_event, payload = {}) => {
 });
 
 ipcMain.handle("toggle-schedules", async (_event, payload = {}) => {
-  const { status, url, locationId, locationIds, dashboardToken } = payload;
+  const { status, url, locationId, locationIds, dashboardToken, storeOnly } =
+    payload;
 
   if (url || locationId || locationIds || dashboardToken) {
     toggleConfig = {
@@ -841,9 +844,15 @@ ipcMain.handle("toggle-schedules", async (_event, payload = {}) => {
           : toggleConfig.locationIds,
       dashboardToken: dashboardToken || toggleConfig.dashboardToken,
     };
+    persistToggleConfig();
   }
 
-  sendToggleSchedulesRequest(status);
+  // storeOnly = just remember the config (used for the close-on-quit request).
+  if (storeOnly || ![0, 1, 2].includes(Number(status))) {
+    return { success: true, stored: true, config: toggleConfig };
+  }
+
+  sendToggleSchedulesRequest(Number(status));
   return { success: true };
 });
 
@@ -882,6 +891,7 @@ ipcMain.on("settings-cancelled", () => {
 
 // This method will be called when Electron has finished initialization
 app.whenReady().then(() => {
+  loadPersistedToggleConfig();
   // Register custom protocol for local files - must be done before creating windows
   protocol.registerFileProtocol("app", (request, callback) => {
     const filePath = request.url.replace("app://", "");
@@ -976,6 +986,41 @@ let toggleConfig = {
   locationIds: null,
   dashboardToken: null,
 };
+
+// Remember the last known URL + store ids across restarts so closing the app
+// still closes every store even before the web app syncs again. The token is
+// never written to disk.
+function toggleConfigFilePath() {
+  return path.join(app.getPath("userData"), "toggle-config.json");
+}
+
+function persistToggleConfig() {
+  try {
+    fs.writeFileSync(
+      toggleConfigFilePath(),
+      JSON.stringify({
+        url: toggleConfig.url,
+        locationIds: toggleConfig.locationIds,
+      }),
+    );
+  } catch (error) {
+    console.warn("⚠️ Could not save toggle config:", error.message);
+  }
+}
+
+function loadPersistedToggleConfig() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(toggleConfigFilePath(), "utf8"));
+    if (Array.isArray(saved.locationIds) && saved.locationIds.length > 0) {
+      toggleConfig.locationIds = saved.locationIds;
+    }
+    if (saved.url && !toggleConfig.url) {
+      toggleConfig.url = saved.url;
+    }
+  } catch {
+    // no saved config yet
+  }
+}
 
 function resolveToggleLocationIds(locationIdOverride, locationIdsOverride) {
   if (Array.isArray(locationIdsOverride) && locationIdsOverride.length > 0) {
