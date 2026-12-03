@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld("electron", {
   print: (options) => {
     ipcRenderer.send("print-invoice", options);
   },
+  printEscPos: (options) => ipcRenderer.invoke("print-escpos", options),
   // Listen for autofill data
   onAutofillData: (callback) => {
     ipcRenderer.on("autofill-data", (event, data) => {
@@ -169,6 +170,7 @@ contextBridge.exposeInMainWorld("electron", {
         "download-update",
         "install-update",
         "get-printers",
+        "print-escpos",
         "get-app-version",
         "show-about",
         "set-toggle-config",

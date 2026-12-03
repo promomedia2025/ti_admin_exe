@@ -13,11 +13,51 @@ const fs = require("fs");
 const https = require("https");
 const http = require("http");
 const { spawn } = require("child_process");
+const net = require("net");
 const sound = require("sound-play");
 const ptp = require("pdf-to-printer");
 
 // Get app version
 const appVersion = app.getVersion();
+
+const ESC_POS_VIRTUAL_PRINTER = "ESC_POS_Virtual_Printer";
+const ESC_POS_VIRTUAL_HOST = "127.0.0.1";
+const ESC_POS_VIRTUAL_PORT = 9100;
+
+function isVirtualEscPosPrinter(deviceName) {
+  return (
+    typeof deviceName === "string" &&
+    deviceName.trim().toLowerCase() === ESC_POS_VIRTUAL_PRINTER.toLowerCase()
+  );
+}
+
+function printEscPosToVirtualPrinter(payload) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({
+      host: ESC_POS_VIRTUAL_HOST,
+      port: ESC_POS_VIRTUAL_PORT,
+    });
+    const fail = (error) => {
+      socket.destroy();
+      reject(error);
+    };
+    socket.once("error", fail);
+    socket.once("connect", () => {
+      socket.write(payload, (error) => {
+        if (error) {
+          fail(error);
+          return;
+        }
+        socket.end();
+        resolve({
+          success: true,
+          printer: ESC_POS_VIRTUAL_PRINTER,
+          endpoint: `${ESC_POS_VIRTUAL_HOST}:${ESC_POS_VIRTUAL_PORT}`,
+        });
+      });
+    });
+  });
+}
 
 let mainWindow;
 
@@ -1256,6 +1296,94 @@ ipcMain.on("print-invoice", async (event, options) => {
   await handlePrint(options);
 });
 
+function printEscPosRaw(base64Data, deviceName) {
+  const payload = Buffer.from(base64Data || "", "base64");
+  if (!payload.length) {
+    return Promise.reject(new Error("ESC/POS payload is empty"));
+  }
+
+  const tempDir = app.getPath("temp");
+  const binPath = path.join(tempDir, `escpos-${Date.now()}.bin`);
+  const scriptPath = path.join(tempDir, "escpos-raw-print.ps1");
+  fs.writeFileSync(binPath, payload);
+  fs.copyFileSync(path.join(__dirname, "escpos-raw-print.ps1"), scriptPath);
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        scriptPath,
+        "-FilePath",
+        binPath,
+        "-PrinterName",
+        deviceName || "",
+      ],
+      { windowsHide: true },
+    );
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      fs.unlink(binPath, () => {});
+      reject(error);
+    });
+    child.on("close", (code) => {
+      fs.unlink(binPath, () => {});
+      if (code === 0) {
+        resolve({ success: true, printer: deviceName || "default" });
+        return;
+      }
+      reject(
+        new Error(
+          (stderr || stdout || `RAW print failed with exit code ${code}`).trim(),
+        ),
+      );
+    });
+  });
+}
+
+ipcMain.handle("print-escpos", async (_event, options = {}) => {
+  const data = options.escPosData || options.data;
+  const deviceName = options.deviceName;
+  try {
+    if (isVirtualEscPosPrinter(deviceName)) {
+      const payload = Buffer.from(data || "", "base64");
+      if (!payload.length) {
+        throw new Error("ESC/POS payload is empty");
+      }
+      const result = await printEscPosToVirtualPrinter(payload);
+      console.log(
+        "✅ ESC/POS sent to virtual printer:",
+        result.endpoint,
+        payload.length,
+        "bytes",
+      );
+      return result;
+    }
+
+    const result = await printEscPosRaw(data, deviceName);
+    console.log("✅ ESC/POS RAW job sent:", result.printer);
+    return result;
+  } catch (error) {
+    console.error("❌ ESC/POS RAW print failed:", error);
+    return {
+      success: false,
+      error: error && error.message ? error.message : String(error),
+    };
+  }
+});
+
 // Focus window handler
 ipcMain.handle("focus-window", () => {
   focusWindow();
@@ -1467,6 +1595,19 @@ ipcMain.handle("get-printers", async (event) => {
       status: printer.isDefault ? "Default" : "", // Status indicator
       isDefault: printer.isDefault || false, // Whether it's the default printer
     }));
+
+    const alreadyListed = printerList.some((printer) =>
+      isVirtualEscPosPrinter(printer.name),
+    );
+    if (!alreadyListed) {
+      printerList.unshift({
+        name: ESC_POS_VIRTUAL_PRINTER,
+        displayName: "ESC/POS Virtual Printer",
+        description: `${ESC_POS_VIRTUAL_HOST}:${ESC_POS_VIRTUAL_PORT}`,
+        status: "",
+        isDefault: false,
+      });
+    }
 
     console.log(
       "📤 Returning printer list:",
