@@ -24,3 +24,17 @@ if (!fs.existsSync(path.join(dist, "index.html"))) {
 fs.rmSync(target, { recursive: true, force: true });
 fs.cpSync(dist, target, { recursive: true });
 console.log(`Copied ${dist} to ${target}`);
+
+// Where the Tauri app's releases are and the key they are signed with, for move-to-tauri.js.
+// Taken from the Tauri project so the two can never disagree.
+const tauriConf = JSON.parse(fs.readFileSync(path.join(project, "src-tauri", "tauri.conf.json"), "utf8"));
+const handover = {
+  manifest: tauriConf.plugins?.updater?.endpoints?.[0] ?? "",
+  pubkey: tauriConf.plugins?.updater?.pubkey ?? "",
+};
+fs.writeFileSync(path.join(target, "handover.json"), JSON.stringify(handover, null, 2));
+console.log(
+  handover.pubkey
+    ? `Move to Tauri: on (releases at ${handover.manifest})`
+    : "Move to Tauri: off (the Tauri app has no update key yet: npm run updater:key there)",
+);

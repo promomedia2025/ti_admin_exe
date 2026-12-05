@@ -20,6 +20,7 @@ const ptp = require("pdf-to-printer");
 if (process.env.PROMO_USER_DATA) app.setPath("userData", process.env.PROMO_USER_DATA);
 // Runs the admin screens shipped inside the app (./admin-ui) instead of <domain>/admin
 const localAdmin = require("./local-admin");
+const moveToTauri = require("./move-to-tauri");
 localAdmin.registerScheme();
 
 // Get app version
@@ -935,7 +936,15 @@ ipcMain.on("settings-cancelled", () => {
 });
 
 // This method will be called when Electron has finished initialization
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // Hand this PC over to the Tauri app when its release asks for it (move-to-tauri.js).
+  // Before any window: no order on screen, no store closed. On any failure this app opens as usual.
+  const move = await moveToTauri.run();
+  if (move.moved) {
+    app.exit(0);
+    return;
+  }
+
   loadPersistedToggleConfig();
   localAdmin.install({
     listPrinters: () => listPrinters(null),
@@ -959,6 +968,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  move.close();
 
   // Check for updates on app start (only in production, not in development)
   if (!app.isPackaged) {
