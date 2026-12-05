@@ -16,6 +16,11 @@ const { spawn } = require("child_process");
 const net = require("net");
 const sound = require("sound-play");
 const ptp = require("pdf-to-printer");
+// Testing only: PROMO_USER_DATA=<folder> keeps settings, login and cookies away from the real profile
+if (process.env.PROMO_USER_DATA) app.setPath("userData", process.env.PROMO_USER_DATA);
+// Runs the admin screens shipped inside the app (./admin-ui) instead of <domain>/admin
+const localAdmin = require("./local-admin");
+localAdmin.registerScheme();
 
 // Get app version
 const appVersion = app.getVersion();
@@ -234,7 +239,47 @@ function createSettingsWindow() {
   });
 }
 
+/** The admin screens shipped inside the app; the backend link is asked there, not here. */
+function createLocalWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1920,
+    height: 1080,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: false,
+      preload: path.join(__dirname, "preload-local.js"),
+      additionalArguments: [`--promo-version=${appVersion}`],
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  mainWindow.setTitle(`Promo Media v${appVersion}`);
+  // Keep the version (and update progress) in the title instead of the page's title
+  mainWindow.on("page-title-updated", (event) => event.preventDefault());
+  localAdmin.attach(mainWindow);
+  mainWindow.loadURL(localAdmin.URL);
+  attachTextContextMenu(mainWindow.webContents);
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (
+      input.key === "F1" ||
+      (input.control && input.key.toLowerCase() === "i")
+    ) {
+      event.preventDefault();
+      showAboutDialog();
+    }
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
 function createWindow() {
+  if (localAdmin.enabled()) {
+    console.log("🧩 Using the admin screens shipped with the app");
+    createLocalWindow();
+    return;
+  }
+
   // In development, always use default domain (skip settings)
   if (!app.isPackaged) {
     console.log("🔧 Development mode: using default domain");
@@ -892,6 +937,12 @@ ipcMain.on("settings-cancelled", () => {
 // This method will be called when Electron has finished initialization
 app.whenReady().then(() => {
   loadPersistedToggleConfig();
+  localAdmin.install({
+    listPrinters: () => listPrinters(null),
+    printPdf: handlePrint,
+    printEscPos: printEscPosJob,
+    focusWindow,
+  });
   // Register custom protocol for local files - must be done before creating windows
   protocol.registerFileProtocol("app", (request, callback) => {
     const filePath = request.url.replace("app://", "");
@@ -1162,6 +1213,8 @@ function sendToggleSchedulesRequest(
 let isClosingWithRequest = false;
 app.on("before-quit", (event) => {
   if (isClosingWithRequest) return;
+  // The local admin screens close the stores themselves before the window closes
+  if (localAdmin.enabled()) return;
   event.preventDefault();
   isClosingWithRequest = true;
   // Notify API that the app is closing (status 0)
@@ -1328,6 +1381,8 @@ async function handlePrint(options) {
     }
   } catch (error) {
     console.error("❌ Error printing PDF:", error);
+    // The local admin screens show the error to the user
+    if (options && options.rethrow) throw error;
   }
 }
 
@@ -1398,9 +1453,11 @@ function printEscPosRaw(base64Data, deviceName) {
   });
 }
 
-ipcMain.handle("print-escpos", async (_event, options = {}) => {
-  const data = options.escPosData || options.data;
-  const deviceName = options.deviceName;
+ipcMain.handle("print-escpos", async (_event, options = {}) =>
+  printEscPosJob(options.escPosData || options.data, options.deviceName),
+);
+
+async function printEscPosJob(data, deviceName) {
   try {
     if (isVirtualEscPosPrinter(deviceName)) {
       const payload = Buffer.from(data || "", "base64");
@@ -1427,7 +1484,7 @@ ipcMain.handle("print-escpos", async (_event, options = {}) => {
       error: error && error.message ? error.message : String(error),
     };
   }
-});
+}
 
 // Focus window handler
 ipcMain.handle("focus-window", () => {
@@ -1436,7 +1493,9 @@ ipcMain.handle("focus-window", () => {
 });
 
 // Get printers handler
-ipcMain.handle("get-printers", async (event) => {
+ipcMain.handle("get-printers", (event) => listPrinters(event));
+
+async function listPrinters(event) {
   try {
     let printers = [];
     let methodUsed = "";
@@ -1486,7 +1545,7 @@ ipcMain.handle("get-printers", async (event) => {
     }
     // Fallback to Electron API for non-Windows platforms
     else {
-      const sender = event.sender;
+      const sender = event && event.sender;
 
       // Try using mainWindow.webContents.getPrintersAsync() first
       if (
@@ -1666,4 +1725,4 @@ ipcMain.handle("get-printers", async (event) => {
     // Return empty array on error - the UI will show a default option
     return [];
   }
-});
+}

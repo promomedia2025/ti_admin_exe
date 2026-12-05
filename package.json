@@ -1,14 +1,15 @@
 {
   "name": "Promo-Media",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "main": "index.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "publish": "electron-builder --win --publish always",
-    "publish:dry-run": "electron-builder --win --publish never",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "npm run admin-ui && electron-builder",
+    "build:win": "npm run admin-ui && electron-builder --win",
+    "publish": "npm run admin-ui && electron-builder --win --publish always",
+    "publish:dry-run": "npm run admin-ui && electron-builder --win --publish never",
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "admin-ui": "node scripts/get-admin-ui.mjs"
   },
   "author": "",
   "license": "ISC",
@@ -44,9 +45,10 @@
     },
     "files": [
       "**/*",
-      "ringtone.mp3",
       "!node_modules/electron-builder/**/*",
-      "!node_modules/@electron/**/*"
+      "!node_modules/@electron/**/*",
+      "ringtone.mp3",
+      "!scripts/**/*"
     ]
   }
 }
