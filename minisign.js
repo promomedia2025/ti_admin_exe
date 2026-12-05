@@ -4,6 +4,7 @@
 // pubkeyB64: plugins.updater.pubkey from ti_grand_admin_tauri/src-tauri/tauri.conf.json
 // signatureB64: the "signature" field of latest.json (the installer's .sig file)
 const crypto = require("crypto");
+const { blake2b512 } = require("./blake2b"); // Electron's crypto has no BLAKE2b
 
 const SPKI_ED25519 = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -24,7 +25,7 @@ function verify(fileBytes, signatureB64, pubkeyB64) {
 
   // "ED": the file's BLAKE2b-512 hash is signed (what Tauri uses); "Ed": the file itself
   const message =
-    algorithm === "ED" ? crypto.createHash("blake2b512").update(fileBytes).digest() : algorithm === "Ed" ? fileBytes : null;
+    algorithm === "ED" ? blake2b512(fileBytes) : algorithm === "Ed" ? fileBytes : null;
   if (!message) throw new Error(`Unknown signature algorithm ${algorithm}`);
   if (!crypto.verify(null, message, key, sig.subarray(10))) throw new Error("Signature does not match the file");
 

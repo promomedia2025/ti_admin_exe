@@ -29,7 +29,28 @@ address offered as a starting point (`dennis.gr` → `https://dennis.promomedia.
    "the update did not complete".
 4. **Later**, once no PC runs 1.5 or older: delete `app/api/admin/*` and `app/api/auth/admin` from
    `ti_grand_ui` (1.5 still calls `/api/admin/toggle-schedule` on the website when it quits).
-5. Move stores to the Tauri app at your own pace: it has the same screens and the same features.
+5. **Move stores to the Tauri app** when it has been tried on a few PCs (see below).
+
+## Moving Electron PCs to the Tauri app (`move-to-tauri.js`)
+Electron 1.6+ checks, at every start and before opening any window, the newest Tauri release
+(`latest.json` in `promomedia2025/ti-grand-tauri-exe-public`). Only if that release has
+`"electron_migrate": true` it:
+1. downloads the Tauri installer and checks its signature with the Tauri app's update key
+   (copied into `admin-ui/handover.json` by `npm run admin-ui`; no key there = never moves),
+2. installs it silently for the Windows user (no admin rights),
+3. copies the backend link (`server.json`), so the Tauri app opens at sign-in,
+4. writes `"movedToTauri"` in `%APPDATA%\Promo-Media\app-config.json`, opens the Tauri app and quits.
+
+Any failure (no network, bad signature, installer error): nothing is changed, Electron opens as usual and
+tries again at the next start. After a move, opening Electron just opens the Tauri app (not a second copy).
+Staff sign in once in the Tauri app ("remember me" is stored separately).
+
+- Publish Tauri releases **without** the flag first and install them by hand on a few PCs.
+- When happy: `MIGRATE_ELECTRON=1 npm run release` in `ti_grand_admin_tauri`. Later releases keep the flag;
+  `MIGRATE_ELECTRON=0` stops further moves (PCs already moved stay on Tauri).
+- Keep one PC on Electron: `"stayOnElectron": true` in its `app-config.json` (also undoes the hand-over
+  for a moved PC; Electron then opens as before).
+- Electron must be built after the Tauri key exists (`npm run updater:key` there), else the move is off.
 
 ## Going back on one PC
 Add `"ui": "remote"` to `%APPDATA%\Promo-Media\app-config.json`: 1.6 then opens `<domain>/admin` as before
@@ -47,6 +68,12 @@ Add `"ui": "remote"` to `%APPDATA%\Promo-Media\app-config.json`: 1.6 then opens 
 - Electron: closing the window runs the bundle's close step and the app exits (2 s); `"ui": "remote"` still opens
   `<domain>/admin` with the old bridge.
 - Website build: `/admin`, `/admin/login`, `/admin/...` return the 404 page; an old Electron opening `/admin` gets the update screen over it (checked in Electron with `"ui": "remote"`). `/el/<unknown>` shows the 404 inside the shop layout.
+
+- Move to Tauri (unpackaged Electron, test key, local test release with the flag): download, signature check,
+  silent install, backend link copied, Tauri opens at sign-in with the shop's branding, Electron exits (3 s);
+  a second Electron start opens no second copy; a wrong signature is refused and Electron opens as usual.
+- Tauri self-update (test key, local release): found, downloaded, verified; installs on close without reopening;
+  "Επανεκκίνηση τώρα" installs and reopens.
 
 ## Not checked yet (needs a store login and printer)
 - Signing in, live orders over Pusher, accepting/printing an order, closing stores on quit with real locations.
