@@ -301,6 +301,9 @@ function install(native) {
       if (result && result.success === false) throw result.error || "Η εκτύπωση απέτυχε";
     },
     window_focus: () => native.focusWindow(),
+    // Updates, as src-tauri/src/updater.rs: the version downloaded and waiting; restart now
+    update_ready: () => native.updateReady(),
+    install_update: () => native.installUpdate(),
   };
 
   // Errors cross back as plain strings, as Tauri's invoke rejects with them

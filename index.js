@@ -18,6 +18,33 @@ const sound = require("sound-play");
 const ptp = require("pdf-to-printer");
 // Testing only: PROMO_USER_DATA=<folder> keeps settings, login and cookies away from the real profile
 if (process.env.PROMO_USER_DATA) app.setPath("userData", process.env.PROMO_USER_DATA);
+
+// As the Tauri app (src-tauri/src/lib.rs): only one copy runs. A second start (the Startup
+// folder shortcut and the app's own start-with-Windows, or a double click) shows the open window.
+const isFirstCopy = app.requestSingleInstanceLock();
+if (!isFirstCopy) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
+// As the Tauri app (tauri.conf.json): a minimized or covered window keeps full speed, so the
+// live-order connection and the ringtone are never slowed down.
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion,IntensiveWakeUpThrottling");
+
+/** When the app started: an update found soon after is installed at once (update-downloaded). */
+const startedAt = Date.now();
+const INSTALL_AT_START_MS = 3 * 60 * 1000;
+/** Version downloaded and waiting to be installed (update_ready in local-admin.js) */
+let pendingUpdate = null;
 // Runs the admin screens shipped inside the app (./admin-ui) instead of <domain>/admin
 const localAdmin = require("./local-admin");
 const moveToTauri = require("./move-to-tauri");
@@ -252,6 +279,7 @@ function createLocalWindow() {
       preload: path.join(__dirname, "preload-local.js"),
       additionalArguments: [`--promo-version=${appVersion}`],
       autoplayPolicy: "no-user-gesture-required",
+      backgroundThrottling: false,
     },
   });
   mainWindow.setTitle(`Promo Media v${appVersion}`);
@@ -297,6 +325,7 @@ function createWindow() {
         preload: path.join(__dirname, "preload.js"),
         // Allow autoplay in media elements
         autoplayPolicy: "no-user-gesture-required",
+        backgroundThrottling: false,
       },
     });
 
@@ -370,6 +399,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       // Allow autoplay in media elements
       autoplayPolicy: "no-user-gesture-required",
+      backgroundThrottling: false,
     },
   });
 
@@ -566,6 +596,10 @@ autoUpdater.on("error", (err) => {
     return; // Silently ignore temp file write errors
   }
 
+  // As the Tauri app: with the shipped screens a failed check is only logged (no box to click,
+  // e.g. when the PC starts before the internet is up); the next check runs in 4 hours.
+  if (localAdmin.enabled()) return;
+
   // Show detailed error to user
   const errorMessage = err.message || err.toString();
   const errorDetails = err.stack || "";
@@ -607,6 +641,22 @@ autoUpdater.on("download-progress", (progressObj) => {
 
 autoUpdater.on("update-downloaded", (info) => {
   console.log("✅ Update downloaded:", info.version);
+  pendingUpdate = info.version;
+
+  // As the Tauri app (src-tauri/src/updater.rs): found right after the app started (usually the
+  // PC was just switched on, nobody is working yet): install and reopen now. A PC that is only
+  // ever switched off would otherwise not get updates.
+  if (Date.now() - startedAt < INSTALL_AT_START_MS) {
+    console.log("⬆️ Update found at start: installing now");
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    return;
+  }
+
+  // The shipped screens show the same small notice as the Tauri app (UpdateNotice.tsx)
+  if (localAdmin.enabled()) {
+    if (mainWindow) mainWindow.webContents.send("promo-update-ready", info.version);
+    return;
+  }
 
   // Restore window title
   if (mainWindow) {
@@ -937,12 +987,22 @@ ipcMain.on("settings-cancelled", () => {
 
 // This method will be called when Electron has finished initialization
 app.whenReady().then(async () => {
+  if (!isFirstCopy) return; // a second copy only showed the first one (second-instance)
+
   // Hand this PC over to the Tauri app when its release asks for it (move-to-tauri.js).
   // Before any window: no order on screen, no store closed. On any failure this app opens as usual.
   const move = await moveToTauri.run();
   if (move.moved) {
+    // The Tauri app starts with Windows now; this app no longer needs to
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: false, args: ["--autostart"] });
     app.exit(0);
     return;
+  }
+
+  // As the Tauri app: open when Windows starts, so a shop PC needs nobody to start it.
+  // Set again at every start, so it comes back if it was removed. Not for development runs.
+  if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: true, args: ["--autostart"] });
   }
 
   loadPersistedToggleConfig();
@@ -951,6 +1011,10 @@ app.whenReady().then(async () => {
     printPdf: handlePrint,
     printEscPos: printEscPosJob,
     focusWindow,
+    updateReady: () => pendingUpdate,
+    installUpdate: () => {
+      if (pendingUpdate) setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    },
   });
   // Register custom protocol for local files - must be done before creating windows
   protocol.registerFileProtocol("app", (request, callback) => {

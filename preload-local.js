@@ -25,4 +25,10 @@ contextBridge.exposeInMainWorld("promoHost", {
   onCloseRequested: (handler) => {
     closeHandler = handler;
   },
+  // The Tauri app emits "update-ready" with the version; index.js sends the same here
+  onUpdateReady: (handler) => {
+    const listener = (_event, version) => handler(version);
+    ipcRenderer.on("promo-update-ready", listener);
+    return () => ipcRenderer.removeListener("promo-update-ready", listener);
+  },
 });
