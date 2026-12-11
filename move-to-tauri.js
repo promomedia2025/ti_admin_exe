@@ -12,7 +12,7 @@
 //
 // Testing an unpackaged app: PROMO_TEST_MOVE=1; PROMO_TEST_MANIFEST=<url> and PROMO_TEST_PUBKEY=<key> for a test release.
 const { app, BrowserWindow } = require("electron");
-const { spawn, execFile } = require("child_process");
+const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -43,17 +43,9 @@ function saveConfig(changes) {
   fs.writeFileSync(CONFIG(), JSON.stringify({ ...config, ...changes }, null, 2), "utf8");
 }
 
-function tauriRunning() {
-  return new Promise((resolve) =>
-    execFile("tasklist", ["/FI", "IMAGENAME eq promo-grand-admin.exe", "/NH"], { windowsHide: true }, (error, out) =>
-      resolve(!error && /promo-grand-admin\.exe/i.test(out)),
-    ),
-  );
-}
-
 async function openTauri() {
-  // Already open (e.g. this shortcut clicked again): do not open a second copy
-  if (await tauriRunning()) return;
+  // Already open (e.g. this shortcut clicked again): the Tauri app lets only one copy run and
+  // brings its window forward instead (tauri-plugin-single-instance), so start it anyway.
   spawn(TAURI_EXE, [], { detached: true, stdio: "ignore" }).unref();
 }
 
