@@ -25,12 +25,7 @@ const isFirstCopy = app.requestSingleInstanceLock();
 if (!isFirstCopy) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  app.on("second-instance", () => focusWindow());
 }
 
 // As the Tauri app (tauri.conf.json): a minimized or covered window keeps full speed, so the
@@ -451,23 +446,32 @@ function createWindow() {
     });
   }
 
+// Brings the window in front of every other window (new order, or a second start of the app).
+// Windows does not let an app in the background simply take the front; it only flashes the
+// taskbar button. A window that is "always on top" for a moment is put in front anyway, and
+// after that other windows can cover it again as usual. Same as the Tauri app (lib.rs show_window).
+let releaseOnTop = null;
 function focusWindow() {
-  if (!mainWindow) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
 
-  // Check if window is minimized
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
   }
-
-  // Check if window is not focused
+  mainWindow.setAlwaysOnTop(true, "screen-saver");
+  mainWindow.show();
+  mainWindow.moveTop();
+  mainWindow.focus();
   if (!mainWindow.isFocused()) {
-    mainWindow.focus();
+    mainWindow.flashFrame(true);
+    mainWindow.once("focus", () => mainWindow && !mainWindow.isDestroyed() && mainWindow.flashFrame(false));
   }
 
-  // Bring window to front
-  mainWindow.show();
+  clearTimeout(releaseOnTop);
+  releaseOnTop = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(false);
+  }, 1500);
 }
 
 // Function to show About/Version dialog
