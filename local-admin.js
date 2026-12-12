@@ -93,6 +93,8 @@ function saveSettings({ settings = {} }) {
       .replace(/^(wss|https):\/\//, "")
       .replace(/\/+$/, ""),
     pusherPort: Number(settings.pusherPort) || 443,
+    // Typed by a technician: kept as is, not replaced by the backend's values (as settings.rs)
+    pusherManual: settings.pusherManual === true,
   };
   if (!clean.pusherKey) throw "Λείπει το Pusher key";
   if (loadSettings()?.apiUrl !== clean.apiUrl) {

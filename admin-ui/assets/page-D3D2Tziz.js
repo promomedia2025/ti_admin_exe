@@ -1,1 +1,0 @@
-import{r as t}from"./App-BcmfKfwr.js";import"./index-DIJi0GlE.js";import"./index-CSQIW5lz.js";import"./admin-orders-BLyMLldu.js";import"./messages-DUGcWYTS.js";import"./admin-token-BReuR3an.js";import"./index-DQyDV5n7.js";import"./admin-session-Dh-c3qwg.js";import"./Setup-DTZExSdw.js";function s(){t("/admin/settings")}export{s as default};
