@@ -1011,7 +1011,7 @@ app.whenReady().then(async () => {
 
   loadPersistedToggleConfig();
   localAdmin.install({
-    listPrinters: () => listPrinters(null),
+    listPrinters: () => listPrinters(null, { all: true }),
     printPdf: handlePrint,
     printEscPos: printEscPosJob,
     focusWindow,
@@ -1573,7 +1573,20 @@ ipcMain.handle("focus-window", () => {
 // Get printers handler
 ipcMain.handle("get-printers", (event) => listPrinters(event));
 
-async function listPrinters(event) {
+// Windows PrinterStatus (Get-Printer) and "Use printer offline" as one word for the screens:
+// ready, offline, paused, paper or error. Same values as the Tauri app (printing.rs state_of).
+function printerState(printerStatus, workOffline) {
+  const status = Number(printerStatus);
+  if (workOffline === true || [8, 13, 24].includes(status)) return "offline";
+  if (status === 1) return "paused";
+  if ([4, 5, 7].includes(status)) return "paper";
+  if ([2, 3, 12, 19, 21, 22, 23].includes(status)) return "error";
+  return "ready";
+}
+
+// all: every printer with its state (the local admin screens show what is wrong).
+// Without it, as before: only printers ready to print (the website admin screens).
+async function listPrinters(event, { all = false } = {}) {
   try {
     let printers = [];
     let methodUsed = "";
@@ -1588,34 +1601,28 @@ async function listPrinters(event) {
 
       try {
         // Get default printer name first
+        // Get-Printer has no Default field; Win32_Printer has (as GetDefaultPrinter in the Tauri app)
         const { stdout: defaultStdout } = await execAsync(
-          'powershell -Command "$default = Get-Printer | Where-Object {$_.Default -eq $true}; if ($default) { $default.Name } else { \\\"\\\" }"',
+          "powershell -NoProfile -Command \"(Get-CimInstance Win32_Printer -Filter 'Default=TRUE').Name\"",
         );
         const defaultPrinterName = defaultStdout.trim();
 
         // Get all printers with Name and PrinterStatus only
         const { stdout } = await execAsync(
-          'powershell -Command "Get-Printer | Select-Object Name, PrinterStatus | ConvertTo-Json"',
+          'powershell -Command "Get-Printer | Select-Object Name, PrinterStatus, WorkOffline | ConvertTo-Json"',
         );
         const printerData = JSON.parse(stdout);
 
-        printers = Array.isArray(printerData)
-          ? printerData.map((p) => ({
-              name: p.Name,
-              displayName: p.Name,
-              description: p.PrinterStatus || "",
-              printerStatus: p.PrinterStatus,
-              isDefault: p.Name === defaultPrinterName,
-            }))
-          : [
-              {
-                name: printerData.Name,
-                displayName: printerData.Name,
-                description: printerData.PrinterStatus || "",
-                printerStatus: printerData.PrinterStatus,
-                isDefault: printerData.Name === defaultPrinterName,
-              },
-            ];
+        printers = (Array.isArray(printerData) ? printerData : [printerData])
+          .filter((p) => p && p.Name)
+          .map((p) => ({
+            name: p.Name,
+            displayName: p.Name,
+            description: p.PrinterStatus || "",
+            printerStatus: p.PrinterStatus,
+            state: printerState(p.PrinterStatus, p.WorkOffline),
+            isDefault: p.Name === defaultPrinterName,
+          }));
       } catch (cmdError) {
         console.error("❌ Error getting printers via PowerShell:", cmdError);
         printers = [];
@@ -1669,6 +1676,7 @@ async function listPrinters(event) {
 
     // Filter to only show active printers (online and accepting jobs)
     const activePrinters = printers.filter((printer) => {
+      if (all) return true;
       let shouldInclude = true;
       let filterReason = "";
 
@@ -1776,6 +1784,7 @@ async function listPrinters(event) {
       description: printer.description || "", // Optional description
       status: printer.isDefault ? "Default" : "", // Status indicator
       isDefault: printer.isDefault || false, // Whether it's the default printer
+      state: printer.state || "ready",
     }));
 
     const alreadyListed = printerList.some((printer) =>
@@ -1788,6 +1797,7 @@ async function listPrinters(event) {
         description: `${ESC_POS_VIRTUAL_HOST}:${ESC_POS_VIRTUAL_PORT}`,
         status: "",
         isDefault: false,
+        state: "ready",
       });
     }
 

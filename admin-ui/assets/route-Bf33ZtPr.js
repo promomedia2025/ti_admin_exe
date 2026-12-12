@@ -1,0 +1,1 @@
+import{N as s}from"./index-DIJi0GlE.js";import{C as c}from"./customer-session-CbxU7X5Y.js";const a="force-dynamic";async function i(e){const o=(e.headers.get("cookie")||"").toLowerCase().includes(`${c}=`);return s.json({success:!0,data:{hasSession:o}})}export{i as GET,a as dynamic};

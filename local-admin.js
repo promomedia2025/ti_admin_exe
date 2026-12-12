@@ -293,7 +293,7 @@ function install(native) {
     secret_get: (args) => secrets.get(args),
     secret_delete: (args) => secrets.delete(args),
     list_printers: async () =>
-      (await native.listPrinters()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault })),
+      (await native.listPrinters()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault, state: p.state || "ready" })),
     print_pdf: ({ data, printer, paperSize }) =>
       native.printPdf({ pdfData: data, deviceName: printer, paperSize, rethrow: true }),
     print_escpos: async ({ data, printer }) => {
